@@ -5,6 +5,8 @@ import {
   PaperProvider,
   MD3LightTheme as DefaultTheme,
 } from "react-native-paper";
+import "./src/i18n";
+
 const theme = {
   ...DefaultTheme,
   colors: {

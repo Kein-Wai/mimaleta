@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   StyleSheet,
   View,
@@ -17,6 +17,7 @@ import {
   Card,
   IconButton,
   List,
+  SegmentedButtons,
 } from "react-native-paper";
 import { supabase } from "../lib/supabase";
 import ScreenTemplate from "../components/ScreenTemplate";
@@ -27,8 +28,14 @@ import {
 } from "react-native-paper-dates";
 
 registerTranslation("es", es);
+
+import { useTranslation } from "react-i18next";
+import { scheduleTripNotifications } from "../utils/notifications";
+import { formatLocalDate } from "../utils/tripHelpers";
+
 export default function TripsScreen({ route, navigation }) {
   const userEmail = route.params?.email || "Viajero";
+  const { t, i18n } = useTranslation();
 
   const [visible, setVisible] = useState(false);
   const [trips, setTrips] = useState([]);
@@ -43,21 +50,82 @@ export default function TripsScreen({ route, navigation }) {
     endDate: undefined,
   });
   const [openPicker, setOpenPicker] = useState(false);
-  const [showStartPicker, setShowStartPicker] = useState(false);
-  const [showEndPicker, setShowEndPicker] = useState(false);
 
   const [men, setMen] = useState(1);
   const [women, setWomen] = useState(0);
   const [children, setChildren] = useState(0);
   const [babies, setBabies] = useState(0);
+  const [purpose, setPurpose] = useState("pleasure");
+
+  const [environment, setEnvironment] = useState("city");
+
+  const [transport, setTransport] = useState("avion");
+  const [luggage, setLuggage] = useState("cabina");
+
+  const searchTimeout = useRef(null);
+
+  useEffect(() => {
+    if (purpose === "business") {
+      setChildren(0);
+      setBabies(0);
+      if (men + women !== 1) {
+        if (women > men) {
+          setWomen(1);
+          setMen(0);
+        } else {
+          setMen(1);
+          setWomen(0);
+        }
+      }
+    }
+  }, [purpose]);
+
+  const handleMenPlus = () => {
+    if (purpose === "business") {
+      setMen(1);
+      setWomen(0);
+    } else {
+      setMen(men + 1);
+    }
+  };
+
+  const handleMenMinus = () => {
+    if (purpose !== "business") setMen(Math.max(0, men - 1));
+  };
+
+  const handleWomenPlus = () => {
+    if (purpose === "business") {
+      setWomen(1);
+      setMen(0);
+    } else {
+      setWomen(women + 1);
+    }
+  };
+
+  const handleWomenMinus = () => {
+    if (purpose !== "business") setWomen(Math.max(0, women - 1));
+  };
 
   const showDialog = () => setVisible(true);
   const hideDialog = () => {
     setVisible(false);
-    setTitle("");
-    setDescription("");
     setSuggestions([]);
   };
+
+  async function resetState() {
+    setTitle("");
+    setDescription("");
+    setRange({ startDate: undefined, endDate: undefined });
+    setMen(1);
+    setWomen(0);
+    setChildren(0);
+    setBabies(0);
+    setPurpose("pleasure");
+    setEnvironment("city");
+    setTransport("avion");
+    setLuggage("cabina");
+    setVisible(false);
+  }
 
   async function fetchTrips() {
     const { data, error } = await supabase
@@ -66,7 +134,7 @@ export default function TripsScreen({ route, navigation }) {
       .order("created_at", { ascending: false });
 
     if (error) {
-      Alert.alert("Error al cargar", error.message);
+      Alert.alert(t("alerts.error"), error.message);
     } else {
       setTrips(data);
     }
@@ -76,44 +144,60 @@ export default function TripsScreen({ route, navigation }) {
     fetchTrips();
   }, []);
 
-  async function searchCities(text) {
+  function handleSearchChange(text) {
     setTitle(text);
-
+    if (searchTimeout.current) {
+      clearTimeout(searchTimeout.current);
+    }
     if (text.length < 3) {
       setSuggestions([]);
       return;
     }
+    searchTimeout.current = setTimeout(() => {
+      performSearch(text);
+    }, 500);
+  }
 
+  async function performSearch(query) {
     setIsSearching(true);
     try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?city=${encodeURIComponent(text)}&format=json&addressdetails=1&limit=5`,
-      );
+      const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=${i18n.language.split("-")[0]}`;
+      const response = await fetch(url);
+
+      if (!response.ok) throw new Error("Error en la respuesta del servidor");
+
       const data = await response.json();
 
-      const formattedCities = data.map((item) => {
-        const cityName =
-          item.address.city ||
-          item.address.town ||
-          item.address.village ||
-          item.name;
-        const countryName = item.address.country;
-        return `${cityName}, ${countryName}`;
-      });
-
-      const uniqueCities = [...new Set(formattedCities)];
-      setSuggestions(uniqueCities);
+      if (data.results) {
+        const formattedCities = data.results.map((city) => {
+          return city.admin1
+            ? `${city.name}, ${city.admin1} (${city.country})`
+            : `${city.name} (${city.country})`;
+        });
+        setSuggestions([...new Set(formattedCities)]);
+      } else {
+        setSuggestions([]);
+      }
     } catch (error) {
       console.log("Error buscando ciudades:", error);
+      setSuggestions([]);
     }
     setIsSearching(false);
   }
 
   async function createTrip() {
-    if (title.trim() === "") {
-      Alert.alert("Aviso", "El título del viaje es obligatorio.");
-      return;
-    }
+    if (title.trim() === "")
+      return Alert.alert(t("alerts.warning"), t("alerts.missingTitle"));
+    if (!range.startDate || !range.endDate)
+      return Alert.alert(
+        t("alerts.missingDatesTitle"),
+        t("alerts.missingDatesMsg"),
+      );
+    if (men + women < 1)
+      return Alert.alert(
+        t("alerts.missingTravelersTitle"),
+        t("alerts.missingTravelersMsg"),
+      );
 
     setLoading(true);
     const {
@@ -124,16 +208,16 @@ export default function TripsScreen({ route, navigation }) {
       {
         title: title.trim(),
         description: description.trim(),
-        start_date: range.startDate
-          ? range.startDate.toISOString().split("T")[0]
-          : null,
-        end_date: range.endDate
-          ? range.endDate.toISOString().split("T")[0]
-          : null,
+        start_date: range.startDate ? formatLocalDate(range.startDate) : null,
+        end_date: range.endDate ? formatLocalDate(range.endDate) : null,
         men_count: men,
         women_count: women,
         children_count: children,
         babies_count: babies,
+        purpose: purpose,
+        environment: environment,
+        transport: transport,
+        luggage: luggage,
         user_id: user.id,
       },
     ]);
@@ -141,23 +225,56 @@ export default function TripsScreen({ route, navigation }) {
     setLoading(false);
 
     if (error) {
-      Alert.alert("Error", error.message);
+      Alert.alert(t("alerts.error"), error.message);
     } else {
+      try {
+        if (range.startDate)
+          await scheduleTripNotifications(
+            title.trim(),
+            range.startDate.toISOString(),
+          );
+      } catch (notifErr) {
+        console.log("No se pudieron programar notificaciones:", notifErr);
+      }
+      resetState();
       hideDialog();
       fetchTrips();
-      Alert.alert("¡Éxito!", "Viaje creado correctamente");
+      Alert.alert(t("alerts.success"), t("alerts.tripCreated"));
     }
   }
 
+  const confirmDeleteTrip = (tripId, tripName) => {
+    Alert.alert(
+      t("alerts.deleteTripTitle"),
+      t("alerts.deleteTripMsg", { tripName: tripName }),
+      [
+        { text: t("general.cancel", "Cancelar"), style: "cancel" },
+        {
+          text: t("general.delete", "Borrar"),
+          style: "destructive",
+          onPress: async () => {
+            const { error } = await supabase
+              .from("trips")
+              .delete()
+              .eq("id", tripId);
+            if (!error) {
+              Alert.alert(t("alerts.success"), t("alerts.tripDeleted"));
+              fetchTrips();
+            }
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ScreenTemplate
-      title="Mis Viajes 🧳"
+      title={t("tripList.title")}
       subtitle={userEmail}
-      rightColor="#FF3B30"
+      backgroundImage="https://images.unsplash.com/photo-1534534573898-db5148bc8b0c?q=80&w=1000&auto=format&fit=crop"
     >
-      {/* TODO LO DE DENTRO SON LOS "CHILDREN" */}
       {trips.length === 0 ? (
-        <View style={styles.emptyContainer}>
+        <View style={styles.content}>
           <Text variant="bodyLarge" style={styles.emptyText}>
             Aún no tienes ningún viaje guardado.
           </Text>
@@ -190,7 +307,12 @@ export default function TripsScreen({ route, navigation }) {
                     : item.description
                 }
                 right={(props) => (
-                  <IconButton {...props} icon="chevron-right" />
+                  <IconButton
+                    {...props}
+                    icon="trash-can-outline"
+                    iconColor="#FF3B30"
+                    onPress={() => confirmDeleteTrip(item.id, item.title)}
+                  />
                 )}
               />
             </Card>
@@ -205,7 +327,6 @@ export default function TripsScreen({ route, navigation }) {
         label="Nuevo Viaje"
       />
 
-      {/* Aquí viene el nuevo panel moderno en lugar del Dialog antiguo */}
       <Modal
         animationType="slide"
         transparent={true}
@@ -217,16 +338,33 @@ export default function TripsScreen({ route, navigation }) {
           style={styles.modalOverlay}
         >
           <View style={styles.bottomSheet}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text variant="titleLarge" style={styles.modalTitle}>
-                Preparar nuevo viaje ✈️
-              </Text>
+            {/* 1. INDICADOR DE ARRASTRE VISUAL */}
+            <View style={styles.dragHandle} />
 
+            {/* 2. CABECERA FIJA */}
+            <View style={styles.modalHeader}>
+              <Text variant="titleLarge" style={styles.modalTitle}>
+                {t("tripList.newTripTitle", "Preparar nuevo viaje ✈️")}
+              </Text>
+              <IconButton
+                icon="close"
+                size={24}
+                onPress={hideDialog}
+                style={styles.closeButton}
+                iconColor="#666"
+              />
+            </View>
+
+            {/* 3. CONTENIDO CON SCROLL */}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollContent}
+            >
               <TextInput
-                label="Destino (Ej. Madrid)"
+                label={t("tripList.destination", "Destino (Ej. Madrid)")}
                 mode="outlined"
                 value={title}
-                onChangeText={searchCities}
+                onChangeText={handleSearchChange}
                 style={styles.dialogInput}
                 right={isSearching ? <TextInput.Icon icon="loading" /> : null}
               />
@@ -240,8 +378,8 @@ export default function TripsScreen({ route, navigation }) {
                         <List.Icon {...props} icon="map-marker" />
                       )}
                       onPress={() => {
-                        setTitle(item); // Guardamos la ciudad elegida
-                        setSuggestions([]); // Ocultamos la lista
+                        setTitle(item);
+                        setSuggestions([]);
                       }}
                       style={styles.suggestionItem}
                     />
@@ -249,14 +387,13 @@ export default function TripsScreen({ route, navigation }) {
                 </View>
               )}
               <TextInput
-                label="Descripción (Opcional)"
+                label={t("tripList.description", "Descripción (Opcional)")}
                 mode="outlined"
                 value={description}
                 onChangeText={setDescription}
                 style={styles.dialogInput}
               />
 
-              {/* Nuevo botón del calendario */}
               <Button
                 mode="outlined"
                 icon="calendar"
@@ -265,92 +402,194 @@ export default function TripsScreen({ route, navigation }) {
               >
                 {range.startDate && range.endDate
                   ? `${range.startDate.toLocaleDateString()} - ${range.endDate.toLocaleDateString()}`
-                  : "Seleccionar fechas"}
+                  : t("tripList.dateSelect", "Seleccionar fechas")}
               </Button>
 
-              {/* Sección de Pasajeros */}
               <Text variant="titleMedium" style={styles.sectionTitle}>
-                ¿Quién viaja?
+                {t("tripList.purposeTitle", "Motivo del viaje")}
               </Text>
+              <SegmentedButtons
+                value={purpose}
+                onValueChange={setPurpose}
+                buttons={[
+                  {
+                    value: "business",
+                    label: t("tags.business", "Negocios"),
+                    icon: "briefcase",
+                  },
+                  {
+                    value: "pleasure",
+                    label: t("tags.pleasure", "Placer"),
+                    icon: "beach",
+                  },
+                ]}
+                style={styles.segmented}
+              />
 
+              <Text variant="titleMedium" style={styles.sectionTitle}>
+                {t("tripList.environmentTitle", "Entorno")}
+              </Text>
+              <SegmentedButtons
+                value={environment}
+                onValueChange={setEnvironment}
+                buttons={[
+                  {
+                    value: "city",
+                    label: t("tags.city", "Ciudad"),
+                    icon: "city",
+                  },
+                  {
+                    value: "beach",
+                    label: t("tags.beach", "Playa"),
+                    icon: "beach",
+                  },
+                  {
+                    value: "mountain",
+                    label: t("tags.mountain", "Montaña"),
+                    icon: "terrain",
+                  },
+                ]}
+                style={styles.segmented}
+              />
+
+              <Text variant="titleMedium" style={styles.sectionTitle}>
+                {t("tripList.transportTitle", "Transporte")}
+              </Text>
+              <SegmentedButtons
+                value={transport}
+                onValueChange={setTransport}
+                buttons={[
+                  {
+                    value: "avion",
+                    label: t("tags.plane", "Avión"),
+                    icon: "airplane",
+                  },
+                  {
+                    value: "tren",
+                    label: t("tags.train", "Tren"),
+                    icon: "train",
+                  },
+                  {
+                    value: "coche",
+                    label: t("tags.car", "Coche"),
+                    icon: "car",
+                  },
+                ]}
+                style={styles.segmented}
+              />
+
+              <Text variant="titleMedium" style={styles.sectionTitle}>
+                {t("tripList.luggageTitle", "Tipo de Equipaje")}
+              </Text>
+              <SegmentedButtons
+                value={luggage}
+                onValueChange={setLuggage}
+                buttons={[
+                  {
+                    value: "mochila",
+                    label: t("tags.backpack", "Mochila"),
+                    icon: "bag-personal",
+                  },
+                  {
+                    value: "cabina",
+                    label: t("tags.cabinLuggage", "Cabina"),
+                    icon: "bag-carry-on",
+                  },
+                  {
+                    value: "facturada",
+                    label: t("tags.checkedLuggage", "Facturada"),
+                    icon: "bag-suitcase",
+                  },
+                ]}
+                style={styles.segmented}
+              />
+
+              <Text variant="titleMedium" style={styles.sectionTitle}>
+                {t("tripList.whoIsGoing", "¿Quién viaja?")}
+              </Text>
               <View style={styles.counterRow}>
-                <Text style={styles.counterLabel}>Hombres</Text>
+                <Text style={styles.counterLabel}>
+                  {t("tags.men", "Hombres")}
+                </Text>
                 <View style={styles.stepper}>
                   <IconButton
                     icon="minus"
                     size={20}
-                    onPress={() => setMen(Math.max(0, men - 1))}
+                    onPress={handleMenMinus}
+                    disabled={purpose === "business"}
                   />
                   <Text style={styles.counterNumber}>{men}</Text>
                   <IconButton
                     icon="plus"
                     size={20}
-                    onPress={() => setMen(men + 1)}
+                    onPress={handleMenPlus}
+                    disabled={purpose === "business" && men === 1}
                   />
                 </View>
               </View>
 
               <View style={styles.counterRow}>
-                <Text style={styles.counterLabel}>Mujeres</Text>
+                <Text style={styles.counterLabel}>
+                  {t("tags.women", "Mujeres")}
+                </Text>
                 <View style={styles.stepper}>
                   <IconButton
                     icon="minus"
                     size={20}
-                    onPress={() => setWomen(Math.max(0, women - 1))}
+                    onPress={handleWomenMinus}
+                    disabled={purpose === "business"}
                   />
                   <Text style={styles.counterNumber}>{women}</Text>
                   <IconButton
                     icon="plus"
                     size={20}
-                    onPress={() => setWomen(women + 1)}
+                    onPress={handleWomenPlus}
+                    disabled={purpose === "business" && women === 1}
                   />
                 </View>
               </View>
 
               <View style={styles.counterRow}>
-                <Text style={styles.counterLabel}>Niños (+2 años)</Text>
+                <Text style={styles.counterLabel}>
+                  {t("tags.kids", "Niños (+2 años)")}
+                </Text>
                 <View style={styles.stepper}>
                   <IconButton
                     icon="minus"
                     size={20}
                     onPress={() => setChildren(Math.max(0, children - 1))}
+                    disabled={purpose === "business"}
                   />
                   <Text style={styles.counterNumber}>{children}</Text>
                   <IconButton
                     icon="plus"
                     size={20}
                     onPress={() => setChildren(children + 1)}
+                    disabled={purpose === "business"}
                   />
                 </View>
               </View>
 
               <View style={styles.counterRow}>
-                <Text style={styles.counterLabel}>Bebés (-2 años)</Text>
+                <Text style={styles.counterLabel}>{t("babies", "Bebés")}</Text>
                 <View style={styles.stepper}>
                   <IconButton
                     icon="minus"
                     size={20}
                     onPress={() => setBabies(Math.max(0, babies - 1))}
+                    disabled={purpose === "business"}
                   />
                   <Text style={styles.counterNumber}>{babies}</Text>
                   <IconButton
                     icon="plus"
                     size={20}
                     onPress={() => setBabies(babies + 1)}
+                    disabled={purpose === "business"}
                   />
                 </View>
               </View>
 
               <View style={styles.modalButtons}>
-                <Button
-                  mode="text"
-                  onPress={hideDialog}
-                  disabled={loading}
-                  textColor="#666"
-                  style={styles.flexButton}
-                >
-                  Cancelar
-                </Button>
                 <Button
                   mode="contained"
                   onPress={createTrip}
@@ -358,7 +597,7 @@ export default function TripsScreen({ route, navigation }) {
                   disabled={loading}
                   style={styles.flexButton}
                 >
-                  Guardar
+                  {t("general.save", "Guardar Viaje")}
                 </Button>
               </View>
             </ScrollView>
@@ -394,50 +633,58 @@ const styles = StyleSheet.create({
   emptySubtext: { color: "#666", textAlign: "center" },
   fab: { position: "absolute", margin: 16, right: 0, bottom: 20 },
 
-  /* Estilos del nuevo Bottom Sheet */
+  // -- ESTILOS ACTUALIZADOS DEL MODAL --
   modalOverlay: {
     flex: 1,
-    justifyContent: "flex-end", // Empuja el contenido hacia abajo
-    backgroundColor: "rgba(0,0,0,0.4)", // Efecto cristal oscuro de fondo
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.4)",
   },
   bottomSheet: {
     backgroundColor: "white",
-    padding: 24,
-    paddingBottom: 40, // Espacio extra para los iPhone sin botón físico
-    borderTopLeftRadius: 24, // Bordes súper redondeados arriba
+    paddingHorizontal: 24, // Ajustado para dar margen a los lados
+    paddingBottom: Platform.OS === "ios" ? 40 : 20,
+    borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    maxHeight: "88%", // <-- CLAVE: Limita la altura para que no ocupe toda la pantalla
     shadowColor: "#000",
     shadowOffset: { width: 0, height: -2 },
     shadowOpacity: 0.1,
     shadowRadius: 10,
     elevation: 5,
   },
+  dragHandle: {
+    width: 40,
+    height: 5,
+    backgroundColor: "#ddd",
+    borderRadius: 10,
+    alignSelf: "center",
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+  },
   modalTitle: {
     fontWeight: "bold",
-    marginBottom: 20,
-    textAlign: "center",
     color: "#333",
+    flex: 1,
   },
-  dialogInput: {
-    marginBottom: 15,
-    backgroundColor: "white",
+  closeButton: {
+    margin: 0,
   },
-  modalButtons: {
-    flexDirection: "row",
-    marginTop: 10,
-    gap: 10, // Separación entre los botones
+  scrollContent: {
+    paddingBottom: 20, // Espacio al final del scroll
   },
-  flexButton: {
-    flex: 1, // Hace que los dos botones midan exactamente lo mismo
-  },
-  listContainer: {
-    padding: 16,
-    paddingBottom: 80, // Da espacio abajo para que el FAB no tape el último viaje
-  },
-  card: {
-    marginBottom: 12,
-    backgroundColor: "white",
-  },
+  // -------------------------------------
+
+  dialogInput: { marginBottom: 15, backgroundColor: "white" },
+  modalButtons: { flexDirection: "row", marginTop: 20, gap: 10 },
+  flexButton: { flex: 1 },
+  listContainer: { padding: 16, paddingBottom: 80 },
+  card: { marginBottom: 12, backgroundColor: "white" },
   dateButton: { marginBottom: 20, borderColor: "#ccc" },
   sectionTitle: { fontWeight: "bold", marginBottom: 10, marginTop: 10 },
   counterRow: {
@@ -465,9 +712,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#ddd",
     marginBottom: 15,
-    marginTop: -10, // Para que se pegue al input de arriba
-    elevation: 2, // Sombra en Android
-    shadowColor: "#000", // Sombra en iOS
+    marginTop: -10,
+    elevation: 2,
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -477,4 +724,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#f0f0f0",
   },
+  segmented: { marginBottom: 15 },
 });

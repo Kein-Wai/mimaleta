@@ -1,13 +1,29 @@
 import React, { useState } from "react";
-import { StyleSheet, View, Alert } from "react-native";
+import { StyleSheet, View, Alert, ImageBackground } from "react-native";
 import { TextInput, Button, Text } from "react-native-paper";
 import { supabase } from "../lib/supabase";
 
+import * as WebBrowser from "expo-web-browser";
+import * as AuthSession from "expo-auth-session";
+
+WebBrowser.maybeCompleteAuthSession();
+
+import { useTranslation } from "react-i18next";
+
+const backgroundImage =
+  "https://images.unsplash.com/photo-1581364101929-bd09d423e738?q=80&w=1000&auto=format&fit=crop";
+
 export default function LoginScreen() {
+  const { t } = useTranslation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
+  // --- ESTADOS DE LA UX ROBUSTA ---
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [isLoginMode, setIsLoginMode] = useState(true);
   const [loading, setLoading] = useState(false);
 
+  // --- LOGIN CON EMAIL ---
   async function signInWithEmail() {
     const correoLimpio = email.trim();
     const passLimpia = password.trim();
@@ -16,103 +32,253 @@ export default function LoginScreen() {
       Alert.alert("Aviso", "Por favor, rellena el email y la contraseña.");
       return;
     }
+
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({
       email: correoLimpio,
       password: passLimpia,
     });
 
-    if (error) Alert.alert("Error", error.message);
+    if (error) {
+      if (error.message.includes("Invalid login credentials")) {
+        Alert.alert("Error", "El correo o la contraseña no son correctos.");
+      } else {
+        Alert.alert("Error", error.message);
+      }
+    }
     setLoading(false);
   }
 
+  // --- REGISTRO CON EMAIL ---
   async function signUpWithEmail() {
     const correoLimpio = email.trim();
     const passLimpia = password.trim();
+    const confirmPassLimpia = confirmPassword.trim();
 
     if (correoLimpio === "" || passLimpia === "") {
       Alert.alert("Aviso", "Por favor, rellena el email y la contraseña.");
       return;
     }
+
+    if (passLimpia !== confirmPassLimpia) {
+      Alert.alert(
+        "Atención",
+        "Las contraseñas no coinciden. Por favor, revísalas.",
+      );
+      return;
+    }
+
     setLoading(true);
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email: correoLimpio,
       password: passLimpia,
     });
 
-    if (error) Alert.alert("Error", error.message);
-    else Alert.alert("¡Registrado!", "Usuario creado correctamente.");
+    if (error) {
+      if (
+        error.message.includes("User already registered") ||
+        error.message.includes("already exists")
+      ) {
+        Alert.alert(
+          "¡Hola de nuevo!",
+          "Parece que ya hay una cuenta con este correo. Por favor, cambia a la pestaña de 'Iniciar sesión'.",
+        );
+      } else {
+        Alert.alert("Error al registrar", error.message);
+      }
+    } else if (
+      data?.user &&
+      data.user.identities &&
+      data.user.identities.length === 0
+    ) {
+      Alert.alert(
+        "¡Hola de nuevo!",
+        "Este correo ya está registrado. Por favor, inicia sesión.",
+      );
+    } else {
+      Alert.alert("¡Bienvenido!", "Tu cuenta se ha creado con éxito.");
+    }
     setLoading(false);
   }
 
+  // --- LOGIN CON GOOGLE ---
+  async function signInWithGoogle() {
+    try {
+      const redirectUrl = AuthSession.makeRedirectUri({ scheme: "mimaleta" });
+      console.log("🚪 Mi app está escuchando en esta URL:", redirectUrl);
+
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: redirectUrl,
+        },
+      });
+
+      if (error) throw error;
+
+      if (data?.url) {
+        const result = await WebBrowser.openAuthSessionAsync(
+          data.url,
+          redirectUrl,
+        );
+        console.log("🌐 Resultado del navegador:", result.type);
+
+        if (result.type === "success" && result.url) {
+          const paramsString =
+            result.url.split("#")[1] || result.url.split("?")[1];
+
+          if (paramsString) {
+            const params = paramsString.split("&").reduce((acc, current) => {
+              const [key, value] = current.split("=");
+              acc[key] = value;
+              return acc;
+            }, {});
+
+            if (params.access_token && params.refresh_token) {
+              const { error: sessionError } = await supabase.auth.setSession({
+                access_token: params.access_token,
+                refresh_token: params.refresh_token,
+              });
+
+              if (sessionError) throw sessionError;
+              console.log("✅ ¡Sesión de Google iniciada con éxito!");
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.log("❌ Error con Google:", error);
+      Alert.alert("Error con Google", error.message);
+    }
+  }
+
   return (
-    <View style={styles.container}>
-      <Text variant="headlineLarge" style={styles.title}>
-        Mi Maleta 🧳
-      </Text>
+    <ImageBackground
+      source={{ uri: backgroundImage }}
+      style={styles.bgImage}
+      resizeMode="cover"
+    >
+      <View style={styles.container}>
+        <Text variant="headlineLarge" style={styles.mainTitle}>
+          {t("login.title")}🧳
+        </Text>
 
-      <TextInput
-        label="Tu email"
-        mode="outlined"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        style={styles.input}
-      />
+        <Text variant="titleMedium" style={styles.subtitle}>
+          {isLoginMode ? t("login.welcomeBack") : t("login.createAccount")}
+        </Text>
 
-      <TextInput
-        label="Tu contraseña"
-        mode="outlined"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry={true}
-        autoCapitalize="none"
-        style={styles.input}
-      />
+        <TextInput
+          label={t("login.emailLabel")}
+          mode="outlined"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          style={styles.input}
+        />
 
-      <Button
-        mode="contained"
-        onPress={signInWithEmail}
-        loading={loading}
-        disabled={loading}
-        style={styles.button}
-      >
-        Iniciar Sesión
-      </Button>
+        <TextInput
+          label={t("login.passwordLabel")}
+          mode="outlined"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={true}
+          autoCapitalize="none"
+          style={styles.input}
+        />
 
-      <Button
-        mode="outlined"
-        onPress={signUpWithEmail}
-        disabled={loading}
-        style={styles.button}
-      >
-        Crear Cuenta
-      </Button>
-    </View>
+        {!isLoginMode && (
+          <TextInput
+            label={t("login.confirmPasswordLabel")}
+            mode="outlined"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry={true}
+            autoCapitalize="none"
+            style={styles.input}
+          />
+        )}
+
+        <Button
+          mode="contained"
+          onPress={isLoginMode ? signInWithEmail : signUpWithEmail}
+          loading={loading}
+          disabled={loading}
+          style={styles.button}
+        >
+          {isLoginMode ? t("login.loginButton") : t("login.registerButton")}
+        </Button>
+
+        {/* BOTÓN PARA CAMBIAR DE MODO */}
+        <Button
+          mode="text"
+          onPress={() => setIsLoginMode(!isLoginMode)}
+          style={{ marginBottom: 15 }}
+        >
+          {isLoginMode ? t("login.switchToRegister") : t("login.switchToLogin")}
+        </Button>
+
+        {/* SEPARADOR VISUAL */}
+        <View style={styles.dividerContainer}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>O</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        {/* BOTÓN DE GOOGLE */}
+        <Button
+          mode="outlined"
+          icon="google"
+          onPress={signInWithGoogle}
+          style={{ marginTop: 10, backgroundColor: "white" }}
+          textColor="#DB4437"
+        >
+          {t("login.googleButton")}
+        </Button>
+      </View>
+    </ImageBackground>
   );
 }
 
-// ¡Mira qué pequeño se ha quedado el StyleSheet!
 const styles = StyleSheet.create({
+  bgImage: { flex: 1, width: "100%", height: "100%" },
   container: {
     flex: 1,
-    backgroundColor: "#f5f5f5",
     justifyContent: "center",
-    padding: 20,
+    padding: 30,
+    backgroundColor: "rgba(255, 255, 255, 0.85)", // Cristal translúcido
   },
-  title: {
+  mainTitle: {
     textAlign: "center",
     fontWeight: "bold",
-    marginBottom: 40,
     color: "#333",
+  },
+  subtitle: {
+    textAlign: "center",
+    marginBottom: 30,
+    color: "#666",
+    marginTop: 5,
   },
   input: {
     marginBottom: 15,
-    backgroundColor: "white", // Para que no se vea el gris de fondo del contenedor
+    backgroundColor: "white",
   },
   button: {
     marginTop: 10,
     paddingVertical: 5,
+  },
+  dividerContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: 15,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#ccc",
+  },
+  dividerText: {
+    marginHorizontal: 10,
+    color: "#888",
   },
 });

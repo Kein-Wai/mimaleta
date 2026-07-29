@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, ImageBackground } from "react-native";
 import CustomHeader from "./CustomHeader";
 
 export default function ScreenTemplate({
@@ -11,6 +11,7 @@ export default function ScreenTemplate({
   onRightPress,
   rightColor,
   showLogout,
+  backgroundImage, // <-- Nueva propiedad
 }) {
   return (
     <View style={styles.container}>
@@ -23,7 +24,20 @@ export default function ScreenTemplate({
         rightColor={rightColor}
         showLogout={showLogout}
       />
-      <View style={styles.content}>{children}</View>
+
+      {/* Si hay imagen de fondo, usamos ImageBackground, si no, un View normal */}
+      {backgroundImage ? (
+        <ImageBackground
+          source={{ uri: backgroundImage }}
+          style={styles.bgImage}
+          resizeMode="cover"
+        >
+          {/* Capa semitransparente para que el contenido se lea bien */}
+          <View style={styles.overlay}>{children}</View>
+        </ImageBackground>
+      ) : (
+        <View style={styles.content}>{children}</View>
+      )}
     </View>
   );
 }
@@ -31,4 +45,6 @@ export default function ScreenTemplate({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#f5f5f5" },
   content: { flex: 1 },
+  bgImage: { flex: 1, width: "100%", height: "100%" },
+  overlay: { flex: 1, backgroundColor: "rgba(255, 255, 255, 0.85)" }, // 85% de opacidad blanca
 });
