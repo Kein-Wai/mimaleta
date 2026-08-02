@@ -271,7 +271,7 @@ export default function TripsScreen({ route, navigation }) {
     <ScreenTemplate
       title={t("tripList.title")}
       subtitle={userEmail}
-      backgroundImage="https://images.unsplash.com/photo-1534534573898-db5148bc8b0c?q=80&w=1000&auto=format&fit=crop"
+      backgroundImage={require("../../assets/tripscreen.jpeg")}
     >
       {trips.length === 0 ? (
         <View style={styles.content}>

@@ -98,7 +98,8 @@
     "discard": "Descartar",
     "add": "Añadir",
     "historicalWeather": "Previsión histórica: {{temp}}°C",
-    "realWeather": "Previsión: {{temp}}°C"
+    "realWeather": "Previsión: {{temp}}°C",
+    "disclaimer": "⚠️ Nota: Estas sugerencias se generan basándose en el clima (estimación a 14 días o medias históricas) y las características de tu viaje. Por favor, revisa la lista y asegúrate de llevar todo lo que necesitas antes de salir."
   },
   "notifications": {
     "weekBeforeTitle": "¡Falta 1 semana!",

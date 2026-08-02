@@ -96,7 +96,10 @@ export default function LoginScreen() {
         "Este correo ya está registrado. Por favor, inicia sesión.",
       );
     } else {
-      Alert.alert("¡Bienvenido!", "Tu cuenta se ha creado con éxito.");
+      Alert.alert(
+        "¡Casi listo!",
+        "Te hemos enviado un correo de confirmación. Revisa tu bandeja de entrada (y la carpeta de spam) y haz clic en el enlace para activar tu cuenta.",
+      );
     }
     setLoading(false);
   }
@@ -154,7 +157,7 @@ export default function LoginScreen() {
 
   return (
     <ImageBackground
-      source={{ uri: backgroundImage }}
+      source={require("../../assets/login.jpeg")} // <-- Ruta a tu imagen local
       style={styles.bgImage}
       resizeMode="cover"
     >

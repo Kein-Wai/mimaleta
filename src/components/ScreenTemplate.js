@@ -24,15 +24,16 @@ export default function ScreenTemplate({
         rightColor={rightColor}
         showLogout={showLogout}
       />
-
-      {/* Si hay imagen de fondo, usamos ImageBackground, si no, un View normal */}
       {backgroundImage ? (
         <ImageBackground
-          source={{ uri: backgroundImage }}
+          source={
+            typeof backgroundImage === "string"
+              ? { uri: backgroundImage }
+              : backgroundImage
+          }
           style={styles.bgImage}
           resizeMode="cover"
         >
-          {/* Capa semitransparente para que el contenido se lea bien */}
           <View style={styles.overlay}>{children}</View>
         </ImageBackground>
       ) : (

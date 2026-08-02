@@ -84,9 +84,15 @@ export default function TripDetailScreen({ route }) {
   useEffect(() => {
     async function fetchCityImage() {
       try {
+        const wikiHeaders = {
+          headers: {
+            "User-Agent": "MiMaletaApp/1.0 (kwcheung.apps@gmail.com)",
+          },
+        };
         // 1. Buscamos el artículo exacto en el motor de Wikipedia en Español
         const searchRes = await fetch(
           `https://es.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cityNameForImage)}&utf8=&format=json&srlimit=1`,
+          wikiHeaders,
         );
         const searchData = await searchRes.json();
 
@@ -96,6 +102,7 @@ export default function TripDetailScreen({ route }) {
           // 2. Extraemos la "pageimage" (la foto principal representativa) en alta resolución
           const imageRes = await fetch(
             `https://es.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(pageTitle)}&prop=pageimages&format=json&pithumbsize=1000`,
+            wikiHeaders,
           );
           const imageData = await imageRes.json();
 
@@ -112,6 +119,7 @@ export default function TripDetailScreen({ route }) {
         // 3. Si no hay suerte en español, intentamos en la Wikipedia en Inglés
         const searchResEn = await fetch(
           `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cityNameForImage)}&utf8=&format=json&srlimit=1`,
+          wikiHeaders,
         );
         const searchDataEn = await searchResEn.json();
 
@@ -119,6 +127,7 @@ export default function TripDetailScreen({ route }) {
           const pageTitleEn = searchDataEn.query.search[0].title;
           const imageResEn = await fetch(
             `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(pageTitleEn)}&prop=pageimages&format=json&pithumbsize=1000`,
+            wikiHeaders,
           );
           const imageDataEn = await imageResEn.json();
 
@@ -728,6 +737,25 @@ export default function TripDetailScreen({ route }) {
                 </Chip>
               ))}
             </View>
+            <View
+              style={{
+                backgroundColor: "rgba(255,255,255,0.5)",
+                padding: 10,
+                borderRadius: 8,
+                marginTop: 10,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: "#555",
+                  fontStyle: "italic",
+                  textAlign: "justify",
+                }}
+              >
+                {t("tripDetail.disclaimer")}
+              </Text>
+            </View>
             <View style={styles.magicButtonsRow}>
               <Button
                 mode="text"
@@ -847,6 +875,21 @@ export default function TripDetailScreen({ route }) {
           {startDate && endDate && (
             <Text variant="bodyLarge" style={styles.heroDates}>
               🗓 {startDate} - {endDate}
+            </Text>
+          )}
+          {weatherInfo && weatherInfo.temp && (
+            <Text
+              style={{
+                color: "#e0e0e0",
+                marginTop: 4,
+                fontStyle: "italic",
+                fontSize: 13,
+              }}
+            >
+              {weatherInfo.isHistorical
+                ? "📊 Histórico anual:"
+                : "🌤 Previsión:"}{" "}
+              {weatherInfo.temp}ºC
             </Text>
           )}
         </View>

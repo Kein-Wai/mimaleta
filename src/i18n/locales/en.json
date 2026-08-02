@@ -98,7 +98,8 @@
     "discard": "Discard",
     "add": "Add",
     "historicalWeather": "Historical forecast: {{temp}}°C",
-    "realWeather": "Forecast: {{temp}}°C"
+    "realWeather": "Forecast: {{temp}}°C",
+    "disclaimer": "⚠️ Note: These suggestions are generated based on the weather (14-day forecast or historical averages) and the details of your trip. Please review the list and make sure you have everything you need before you leave."
   },
   "notifications": {
     "weekBeforeTitle": "1 week to go!",
