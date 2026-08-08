@@ -18,6 +18,7 @@ import {
   Modal,
   Portal,
   Chip,
+  Switch,
 } from "react-native-paper";
 import ScreenTemplate from "../components/ScreenTemplate";
 import { supabase } from "../lib/supabase";
@@ -76,6 +77,10 @@ export default function TripDetailScreen({ route }) {
 
   const [fullCatalog, setFullCatalog] = useState([]);
   const [filteredCatalog, setFilteredCatalog] = useState([]);
+  const [isLocked, setIsLocked] = useState(false);
+  const [inviteVisible, setInviteVisible] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviting, setInviting] = useState(false);
 
   const cityNameForImage = tripTitle.split(",")[0].trim();
   const defaultImage =
@@ -242,6 +247,8 @@ export default function TripDetailScreen({ route }) {
 
     setTripInfo(tripData);
 
+    setActiveTab(tripData?.men_count > 0 ? "man" : "woman"); //toto
+
     const alreadyProcessed = tripData?.processed_templates || [];
     setProcessedTemplates(alreadyProcessed);
 
@@ -398,7 +405,29 @@ export default function TripDetailScreen({ route }) {
       if (catItems) setFullCatalog(catItems);
     }
     loadAll();
-  }, []);
+    const subscription = supabase
+      .channel("trip_items_changes")
+      .on(
+        "postgres_changes",
+        {
+          event: "*", // Escuchar todo (INSERT, UPDATE, DELETE)
+          schema: "public",
+          table: "trip_items",
+          filter: `trip_id=eq.${tripId}`, // ¡Solo los cambios de ESTE viaje!
+        },
+        (payload) => {
+          console.log("¡Cambio detectado en la maleta!", payload);
+          // Si alguien añade, borra o tacha algo, recargamos la lista silenciosamente
+          fetchItems();
+        },
+      )
+      .subscribe();
+
+    // Cuando el usuario sale de la pantalla, apagamos la antena para ahorrar batería
+    return () => {
+      supabase.removeChannel(subscription);
+    };
+  }, [tripId]);
 
   function handleItemSearch(text) {
     setNewItemName(text);
@@ -542,9 +571,9 @@ export default function TripDetailScreen({ route }) {
       if (tErr) throw tErr;
 
       const itemMap = new Map();
-      const tabItems = items.filter((i) => (i.owner || "common") === activeTab);
 
-      tabItems.forEach((item) => {
+      // 👇 USAMOS TODOS LOS OBJETOS DE LA MALETA (SIN FILTRAR POR PESTAÑA) 👇
+      items.forEach((item) => {
         if (itemMap.has(item.item_id)) {
           itemMap.set(item.item_id, itemMap.get(item.item_id) + item.quantity);
         } else {
@@ -556,8 +585,8 @@ export default function TripDetailScreen({ route }) {
         Alert.alert(
           t("alerts.warning", "Aviso"),
           t(
-            "tripDetail.emptyTabSave",
-            "No hay objetos en esta pestaña para guardar.",
+            "tripDetail.emptySuitcaseSave",
+            "No hay objetos en la maleta para guardar.",
           ),
         );
         setLoading(false);
@@ -571,13 +600,6 @@ export default function TripDetailScreen({ route }) {
       }));
 
       await supabase.from("template_items").insert(templateItemsToSave);
-
-      const newProcessed = [...processedTemplates, newTemplate.id];
-      setProcessedTemplates(newProcessed);
-      await supabase
-        .from("trips")
-        .update({ processed_templates: newProcessed })
-        .eq("id", tripId);
 
       setSaveTemplateVisible(false);
       setCustomTemplateName("");
@@ -701,6 +723,68 @@ export default function TripDetailScreen({ route }) {
     setItemOwner(activeTab);
     setVisible(true);
   };
+
+  async function sendInvitation() {
+    if (!inviteEmail.trim()) return;
+    setInviting(true);
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const guestEmail = inviteEmail.trim().toLowerCase();
+
+      // 1. Evitar que se invite a sí mismo
+      if (guestEmail === user.email) {
+        Alert.alert(
+          t("alerts.warning", "Aviso"),
+          t("tripDetail.inviteSelfError", "No puedes invitarte a ti mismo."),
+        );
+        setInviting(false);
+        return;
+      }
+
+      // 2. Comprobar si ya le ha enviado una invitación antes
+      const { data: existingInvite } = await supabase
+        .from("trip_invitations")
+        .select("id")
+        .eq("trip_id", tripId)
+        .eq("guest_email", guestEmail)
+        .maybeSingle();
+
+      if (existingInvite) {
+        Alert.alert(
+          t("alerts.warning", "Aviso"),
+          t("tripDetail.inviteExists", "Ya has invitado a esta persona."),
+        );
+        setInviting(false);
+        return;
+      }
+
+      // 3. Enviar la invitación a la tabla
+      const { error } = await supabase.from("trip_invitations").insert([
+        {
+          trip_id: tripId,
+          host_email: user.email,
+          guest_email: guestEmail,
+          status: "pending",
+        },
+      ]);
+
+      if (error) throw error;
+
+      Alert.alert(
+        t("alerts.success", "¡Éxito!"),
+        t("tripDetail.inviteSuccess", "Invitación enviada correctamente."),
+      );
+      setInviteVisible(false);
+      setInviteEmail("");
+    } catch (error) {
+      Alert.alert(t("alerts.error", "Error"), error.message);
+    } finally {
+      setInviting(false);
+    }
+  }
 
   const renderHeader = () => {
     const showMagic = items.length === 0 && suggestedItems.length > 0;
@@ -859,7 +943,12 @@ export default function TripDetailScreen({ route }) {
   };
 
   return (
-    <ScreenTemplate title={tripTitle} showBack={true}>
+    <ScreenTemplate
+      title={tripTitle}
+      showBack={true}
+      rightIcon="account-plus"
+      onRightPress={() => setInviteVisible(true)}
+    >
       <View style={styles.headerHero}>
         <Image
           source={{
@@ -897,19 +986,43 @@ export default function TripDetailScreen({ route }) {
 
       <View style={styles.content}>
         {items.length > 0 && (
+          <View style={[styles.lockContainer, { marginBottom: 10 }]}>
+            {/* IZQUIERDA: Switch y texto de bloqueo */}
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Switch
+                value={isLocked}
+                onValueChange={setIsLocked}
+                color="#4A148C"
+              />
+              <Text style={styles.lockLabel}>
+                {isLocked
+                  ? t("tripDetail.unlockEdit", "Desbloquear")
+                  : t("tripDetail.lockEdit", "Bloquear")}
+              </Text>
+            </View>
+
+            {/* DERECHA: Botón de guardar (Solo visible si NO está bloqueado) */}
+            {!isLocked && (
+              <Button
+                mode="text"
+                icon="content-save-outline"
+                textColor="#4A148C"
+                onPress={() => setSaveTemplateVisible(true)}
+                compact
+                labelStyle={{ fontSize: 14, fontWeight: "bold" }}
+              >
+                {t("general.save", "Guardar")}
+              </Button>
+            )}
+          </View>
+        )}
+        {items.length > 0 && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.tabsScroll}
             contentContainerStyle={styles.tabsContainer}
           >
-            <Chip
-              selected={activeTab === "common"}
-              onPress={() => setActiveTab("common")}
-              style={styles.tabChip}
-            >
-              {t("tags.common", "Común")}
-            </Chip>
             {tripInfo?.men_count > 0 && (
               <Chip
                 selected={activeTab === "man"}
@@ -946,6 +1059,13 @@ export default function TripDetailScreen({ route }) {
                 {t("tags.baby", "Bebés")}
               </Chip>
             )}
+            <Chip
+              selected={activeTab === "common"}
+              onPress={() => setActiveTab("common")}
+              style={styles.tabChip}
+            >
+              {t("tags.common", "Común")}
+            </Chip>
           </ScrollView>
         )}
 
@@ -954,22 +1074,6 @@ export default function TripDetailScreen({ route }) {
           keyExtractor={(item) => item.id}
           contentContainerStyle={{ paddingBottom: 80, flexGrow: 1 }}
           ListHeaderComponent={renderHeader}
-          ListFooterComponent={
-            items.length > 0 ? (
-              <Button
-                mode="outlined"
-                icon="content-save-outline"
-                style={{
-                  marginTop: 20,
-                  marginBottom: 40,
-                  marginHorizontal: 20,
-                }}
-                onPress={() => setSaveTemplateVisible(true)}
-              >
-                {t("tripDetail.saveTemplateBtn", "Guardar como plantilla")}
-              </Button>
-            ) : null
-          }
           ListEmptyComponent={
             <Text style={styles.emptyText}>
               {t("tripDetail.emptySuitcase", "Tu maleta está vacía")}
@@ -1008,36 +1112,57 @@ export default function TripDetailScreen({ route }) {
               )}
               right={(props) => (
                 <View style={{ flexDirection: "row", alignItems: "center" }}>
-                  <IconButton
-                    icon="minus"
-                    size={20}
-                    iconColor="#666"
-                    onPress={() => updateQuantity(item.id, item.quantity, -1)}
-                    disabled={item.quantity <= 1}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 16,
-                      fontWeight: "bold",
-                      width: 20,
-                      textAlign: "center",
-                    }}
-                  >
-                    {item.quantity}
-                  </Text>
-                  <IconButton
-                    icon="plus"
-                    size={20}
-                    iconColor="#666"
-                    onPress={() => updateQuantity(item.id, item.quantity, 1)}
-                  />
-                  <IconButton
-                    icon="delete-outline"
-                    iconColor="#FF3B30"
-                    size={20}
-                    style={{ marginLeft: 10 }}
-                    onPress={() => deleteItem(item.id)}
-                  />
+                  {!isLocked ? (
+                    // MODO EDICIÓN: Muestra los botones de sumar/restar y borrar
+                    <>
+                      <IconButton
+                        icon="minus"
+                        size={20}
+                        iconColor="#666"
+                        onPress={() =>
+                          updateQuantity(item.id, item.quantity, -1)
+                        }
+                        disabled={item.quantity <= 1}
+                      />
+                      <Text
+                        style={{
+                          fontSize: 16,
+                          fontWeight: "bold",
+                          width: 20,
+                          textAlign: "center",
+                        }}
+                      >
+                        {item.quantity}
+                      </Text>
+                      <IconButton
+                        icon="plus"
+                        size={20}
+                        iconColor="#666"
+                        onPress={() =>
+                          updateQuantity(item.id, item.quantity, 1)
+                        }
+                      />
+                      <IconButton
+                        icon="delete-outline"
+                        iconColor="#FF3B30"
+                        size={20}
+                        style={{ marginLeft: 10 }}
+                        onPress={() => deleteItem(item.id)}
+                      />
+                    </>
+                  ) : (
+                    // MODO BLOQUEADO: Muestra solo un texto limpio (ej: x2)
+                    <Text
+                      style={{
+                        fontSize: 16,
+                        fontWeight: "bold",
+                        marginRight: 15,
+                        color: "#888",
+                      }}
+                    >
+                      x{item.quantity}
+                    </Text>
+                  )}
                 </View>
               )}
               style={styles.listItem}
@@ -1046,7 +1171,9 @@ export default function TripDetailScreen({ route }) {
         />
       </View>
 
-      <FAB icon="plus" style={styles.fab} onPress={openAddModal} />
+      {!isLocked && (
+        <FAB icon="plus" style={styles.fab} onPress={openAddModal} />
+      )}
 
       <Portal>
         <Modal
@@ -1206,12 +1333,10 @@ export default function TripDetailScreen({ route }) {
             {t("tripDetail.modalSaveTitle", "Guardar Plantilla")}
           </Text>
           <Text style={{ marginBottom: 15, color: "#666" }}>
-            {t("tripDetail.saveTemplateTabInfo", {
-              tabName: getTabName(activeTab),
-              defaultValue: `Guardarás los objetos de la pestaña "${getTabName(
-                activeTab,
-              )}"`,
-            })}
+            {t(
+              "tripDetail.saveTemplateFullInfo",
+              "Guardarás todos los objetos de la maleta como una nueva plantilla.",
+            )}
           </Text>
           <TextInput
             label={t("tripDetail.modalSaveInput", "Nombre de la plantilla")}
@@ -1231,6 +1356,44 @@ export default function TripDetailScreen({ route }) {
             style={{ marginTop: 15 }}
           >
             {t("tripDetail.modalSaveBtn", "Guardar")}
+          </Button>
+        </Modal>
+        {/* 👇 NUEVO MODAL PARA INVITAR AMIGOS 👇 */}
+        <Modal
+          visible={inviteVisible}
+          onDismiss={() => setInviteVisible(false)}
+          contentContainerStyle={styles.modalContainer}
+        >
+          <Text variant="titleLarge" style={styles.modalTitle}>
+            {t("tripDetail.inviteTitle", "Invitar compañero")}
+          </Text>
+          <Text style={{ marginBottom: 15, color: "#666" }}>
+            {t(
+              "tripDetail.inviteSubtitle",
+              "Escribe el email de tu compañero de viaje para compartir esta maleta.",
+            )}
+          </Text>
+
+          <TextInput
+            label={t("tripDetail.inviteInput", "Email del invitado")}
+            mode="outlined"
+            value={inviteEmail}
+            onChangeText={setInviteEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            style={styles.input}
+          />
+
+          <Button
+            mode="contained"
+            buttonColor="#000"
+            icon="send"
+            onPress={sendInvitation}
+            loading={inviting}
+            disabled={inviting || !inviteEmail.trim()}
+            style={{ marginTop: 15 }}
+          >
+            {t("tripDetail.inviteBtn", "Enviar invitación")}
           </Button>
         </Modal>
       </Portal>
@@ -1391,4 +1554,20 @@ const styles = StyleSheet.create({
   },
   chip: { backgroundColor: "rgba(106, 27, 154, 0.1)" },
   weatherText: { fontSize: 12, color: "#666", fontStyle: "italic" },
+  lockContainer: {
+    flexDirection: "row",
+    justifyContent: "space-between", // Empuja los elementos a los extremos
+    alignItems: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#eee",
+  },
+  lockLabel: {
+    marginLeft: 8, // Margen a la izquierda porque el Switch va antes
+    fontWeight: "bold",
+    color: "#666",
+    fontSize: 14,
+  },
 });

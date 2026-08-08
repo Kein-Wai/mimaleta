@@ -15,7 +15,23 @@
     "registerButton": "Registrarse",
     "switchToRegister": "¿No tienes cuenta? Regístrate",
     "switchToLogin": "¿Ya tienes cuenta? Inicia sesión",
-    "googleButton": "Continuar con Google"
+    "googleButton": "Continuar con Google",
+    "alerts": {
+      "warningTitle": "Aviso",
+      "errorTitle": "Error",
+      "attentionTitle": "Atención",
+      "helloAgainTitle": "¡Hola de nuevo!",
+      "almostReadyTitle": "¡Casi listo!",
+      "registerErrorTitle": "Error al registrar",
+      "googleErrorTitle": "Error con Google",
+      "emptyFields": "Por favor, rellena el email y la contraseña.",
+      "invalidCredentials": "El correo o la contraseña no son correctos.",
+      "passwordsDoNotMatch": "Las contraseñas no coinciden. Por favor, revísalas.",
+      "emailExists": "Parece que ya hay una cuenta con este correo. Por favor, cambia a la pestaña de 'Iniciar sesión'.",
+      "emailExistsAlert": "Este correo ya está registrado. Por favor, inicia sesión.",
+      "confirmEmail": "Te hemos enviado un correo de confirmación. Revisa tu bandeja de entrada (y la carpeta de spam) y haz clic en el enlace para activar tu cuenta.",
+      "understoodButton": "Entendido"
+    }
   },
   "alerts": {
     "error": "Error",
@@ -99,7 +115,19 @@
     "add": "Añadir",
     "historicalWeather": "Previsión histórica: {{temp}}°C",
     "realWeather": "Previsión: {{temp}}°C",
-    "disclaimer": "⚠️ Nota: Estas sugerencias se generan basándose en el clima (estimación a 14 días o medias históricas) y las características de tu viaje. Por favor, revisa la lista y asegúrate de llevar todo lo que necesitas antes de salir."
+    "lockEdit": "Bloquear edición",
+    "unlockEdit": "Desbloquear edición",
+    "saveTemplateFullInfo": "Guardarás todos los objetos de la maleta como una nueva plantilla.",
+    "emptySuitcaseSave": "No hay objetos en la maleta para guardar.",
+    "templateSaved": "Plantilla guardada con éxito.",
+    "disclaimer": "⚠️ Nota: Estas sugerencias se generan basándose en el clima (estimación a 14 días o medias históricas) y las características de tu viaje. Por favor, revisa la lista y asegúrate de llevar todo lo que necesitas antes de salir.",
+    "inviteTitle": "Invitar compañero",
+    "inviteSubtitle": "Escribe el email de tu compañero de viaje para compartir esta maleta.",
+    "inviteInput": "Email del invitado",
+    "inviteBtn": "Enviar invitación",
+    "inviteSelfError": "No puedes invitarte a ti mismo.",
+    "inviteExists": "Ya has enviado una invitación a este correo.",
+    "inviteSuccess": "Invitación enviada correctamente."
   },
   "notifications": {
     "weekBeforeTitle": "¡Falta 1 semana!",

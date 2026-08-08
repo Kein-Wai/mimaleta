@@ -62,6 +62,8 @@ export default function TripsScreen({ route, navigation }) {
   const [transport, setTransport] = useState("avion");
   const [luggage, setLuggage] = useState("cabina");
 
+  const [invitations, setInvitations] = useState([]);
+  const [currentUserId, setCurrentUserId] = useState(null);
   const searchTimeout = useRef(null);
 
   useEffect(() => {
@@ -127,17 +129,74 @@ export default function TripsScreen({ route, navigation }) {
     setVisible(false);
   }
 
+  async function fetchInvitations() {
+    const { data } = await supabase
+      .from("trip_invitations")
+      .select("id, trip_id, host_email, trips ( title )")
+      .eq("guest_email", userEmail.toLowerCase())
+      .eq("status", "pending");
+
+    if (data) setInvitations(data);
+  }
+
   async function fetchTrips() {
-    const { data, error } = await supabase
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) setCurrentUserId(user.id);
+    // 1. Mis viajes creados
+    const { data: myTrips } = await supabase
       .from("trips")
       .select("*")
-      .order("created_at", { ascending: false });
+      .eq("user_id", user.id);
 
-    if (error) {
-      Alert.alert(t("alerts.error"), error.message);
-    } else {
-      setTrips(data);
-    }
+    // 2. Viajes donde soy miembro (compartidos)
+    const { data: sharedData } = await supabase
+      .from("trip_members")
+      .select("trips (*)")
+      .eq("user_id", user.id);
+
+    const sharedTrips = sharedData
+      ? sharedData.map((d) => d.trips).filter(Boolean)
+      : [];
+
+    // 3. Juntar todos y ordenar por fecha
+    const allTrips = [...(myTrips || []), ...sharedTrips];
+    allTrips.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    setTrips(allTrips);
+
+    // Aprovechamos para buscar si hay invitaciones nuevas
+    fetchInvitations();
+  }
+
+  async function acceptInvitation(invitation) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    // 1. Cambiar estado a aceptado
+    await supabase
+      .from("trip_invitations")
+      .update({ status: "accepted" })
+      .eq("id", invitation.id);
+
+    // 2. Unirse a la tabla de miembros
+    await supabase
+      .from("trip_members")
+      .insert([{ trip_id: invitation.trip_id, user_id: user.id }]);
+
+    // 3. Refrescar la pantalla
+    fetchTrips();
+  }
+
+  async function rejectInvitation(invitationId) {
+    await supabase
+      .from("trip_invitations")
+      .update({ status: "rejected" })
+      .eq("id", invitationId);
+    fetchInvitations();
   }
 
   useEffect(() => {
@@ -273,6 +332,45 @@ export default function TripsScreen({ route, navigation }) {
       subtitle={userEmail}
       backgroundImage={require("../../assets/tripscreen.jpeg")}
     >
+      {invitations.length > 0 && (
+        <View style={styles.invitesContainer}>
+          <Text variant="titleMedium" style={styles.invitesHeader}>
+            Tienes {invitations.length}{" "}
+            {invitations.length === 1 ? "invitación" : "invitaciones"}
+          </Text>
+          {invitations.map((inv) => (
+            <Card key={inv.id} style={styles.inviteCard}>
+              <Card.Title
+                title={inv.trips?.title || "Viaje compartido"}
+                subtitle={`De: ${inv.host_email}`}
+                left={(props) => (
+                  <IconButton
+                    {...props}
+                    icon="email-newsletter"
+                    iconColor="#4A148C"
+                  />
+                )}
+              />
+              <Card.Actions>
+                <Button
+                  mode="text"
+                  textColor="#FF3B30"
+                  onPress={() => rejectInvitation(inv.id)}
+                >
+                  {t("general.cancel", "Rechazar")}
+                </Button>
+                <Button
+                  mode="contained"
+                  buttonColor="#4A148C"
+                  onPress={() => acceptInvitation(inv)}
+                >
+                  {t("tripList.accept", "Aceptar y Unirse")}
+                </Button>
+              </Card.Actions>
+            </Card>
+          ))}
+        </View>
+      )}
       {trips.length === 0 ? (
         <View style={styles.content}>
           <Text variant="bodyLarge" style={styles.emptyText}>
@@ -306,6 +404,19 @@ export default function TripsScreen({ route, navigation }) {
                     ? `${item.start_date} al ${item.end_date} • ${item.description || ""}`
                     : item.description
                 }
+                {...(currentUserId && item.user_id !== currentUserId
+                  ? {
+                      left: (props) => (
+                        <IconButton
+                          {...props}
+                          icon="account-group"
+                          iconColor="#4A148C"
+                          size={18}
+                          style={{ margin: 0, marginRight: -10 }}
+                        />
+                      ),
+                    }
+                  : {})}
                 right={(props) => (
                   <IconButton
                     {...props}
@@ -725,4 +836,20 @@ const styles = StyleSheet.create({
     borderBottomColor: "#f0f0f0",
   },
   segmented: { marginBottom: 15 },
+  invitesContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    marginBottom: 5,
+  },
+  invitesHeader: {
+    fontWeight: "bold",
+    color: "#4A148C",
+    marginBottom: 8,
+  },
+  inviteCard: {
+    backgroundColor: "#F3E5F5",
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#E1BEE7",
+  },
 });

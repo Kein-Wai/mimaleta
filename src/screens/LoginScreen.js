@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { StyleSheet, View, Alert, ImageBackground } from "react-native";
-import { TextInput, Button, Text } from "react-native-paper";
+import { TextInput, Button, Text, Menu } from "react-native-paper";
 import { supabase } from "../lib/supabase";
 
 import * as WebBrowser from "expo-web-browser";
@@ -10,11 +10,9 @@ WebBrowser.maybeCompleteAuthSession();
 
 import { useTranslation } from "react-i18next";
 
-const backgroundImage =
-  "https://images.unsplash.com/photo-1581364101929-bd09d423e738?q=80&w=1000&auto=format&fit=crop";
-
 export default function LoginScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [menuVisible, setMenuVisible] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -29,7 +27,10 @@ export default function LoginScreen() {
     const passLimpia = password.trim();
 
     if (correoLimpio === "" || passLimpia === "") {
-      Alert.alert("Aviso", "Por favor, rellena el email y la contraseña.");
+      Alert.alert(
+        t("login.alerts.warningTitle"),
+        t("login.alerts.emptyFields"),
+      );
       return;
     }
 
@@ -41,9 +42,12 @@ export default function LoginScreen() {
 
     if (error) {
       if (error.message.includes("Invalid login credentials")) {
-        Alert.alert("Error", "El correo o la contraseña no son correctos.");
+        Alert.alert(
+          t("login.alerts.errorTitle"),
+          t("login.alerts.invalidCredentials"),
+        );
       } else {
-        Alert.alert("Error", error.message);
+        Alert.alert(t("login.alerts.errorTitle"), error.message);
       }
     }
     setLoading(false);
@@ -56,14 +60,17 @@ export default function LoginScreen() {
     const confirmPassLimpia = confirmPassword.trim();
 
     if (correoLimpio === "" || passLimpia === "") {
-      Alert.alert("Aviso", "Por favor, rellena el email y la contraseña.");
+      Alert.alert(
+        t("login.alerts.warningTitle"),
+        t("login.alerts.emptyFields"),
+      );
       return;
     }
 
     if (passLimpia !== confirmPassLimpia) {
       Alert.alert(
-        "Atención",
-        "Las contraseñas no coinciden. Por favor, revísalas.",
+        t("login.alerts.attentionTitle"),
+        t("login.alerts.passwordsDoNotMatch"),
       );
       return;
     }
@@ -72,6 +79,10 @@ export default function LoginScreen() {
     const { data, error } = await supabase.auth.signUp({
       email: correoLimpio,
       password: passLimpia,
+      options: {
+        // 👇 Aquí indicamos a Supabase cómo volver a nuestra app 👇
+        emailRedirectTo: "mimaleta://",
+      },
     });
 
     if (error) {
@@ -80,11 +91,11 @@ export default function LoginScreen() {
         error.message.includes("already exists")
       ) {
         Alert.alert(
-          "¡Hola de nuevo!",
-          "Parece que ya hay una cuenta con este correo. Por favor, cambia a la pestaña de 'Iniciar sesión'.",
+          t("login.alerts.helloAgainTitle"),
+          t("login.alerts.emailExists"),
         );
       } else {
-        Alert.alert("Error al registrar", error.message);
+        Alert.alert(t("login.alerts.registerErrorTitle"), error.message);
       }
     } else if (
       data?.user &&
@@ -92,13 +103,24 @@ export default function LoginScreen() {
       data.user.identities.length === 0
     ) {
       Alert.alert(
-        "¡Hola de nuevo!",
-        "Este correo ya está registrado. Por favor, inicia sesión.",
+        t("login.alerts.helloAgainTitle"),
+        t("login.alerts.emailExistsAlert"),
       );
     } else {
+      // 👇 Alerta inteligente: Cambia a login y limpia contraseñas tras registrar 👇
       Alert.alert(
-        "¡Casi listo!",
-        "Te hemos enviado un correo de confirmación. Revisa tu bandeja de entrada (y la carpeta de spam) y haz clic en el enlace para activar tu cuenta.",
+        t("login.alerts.almostReadyTitle"),
+        t("login.alerts.confirmEmail"),
+        [
+          {
+            text: t("login.alerts.understoodButton"),
+            onPress: () => {
+              setIsLoginMode(true);
+              setPassword("");
+              setConfirmPassword("");
+            },
+          },
+        ],
       );
     }
     setLoading(false);
@@ -151,16 +173,48 @@ export default function LoginScreen() {
       }
     } catch (error) {
       console.log("❌ Error con Google:", error);
-      Alert.alert("Error con Google", error.message);
+      Alert.alert(t("login.alerts.googleErrorTitle"), error.message);
     }
   }
 
   return (
     <ImageBackground
-      source={require("../../assets/login.jpeg")} // <-- Ruta a tu imagen local
+      source={require("../../assets/login.jpeg")}
       style={styles.bgImage}
       resizeMode="cover"
     >
+      <View style={styles.langContainer}>
+        <Menu
+          visible={menuVisible}
+          onDismiss={() => setMenuVisible(false)}
+          anchor={
+            <Button
+              mode="text"
+              onPress={() => setMenuVisible(true)}
+              textColor="#333"
+              icon="chevron-down"
+              contentStyle={{ flexDirection: "row-reverse" }}
+            >
+              {i18n.language.startsWith("es") ? "🇪🇸 ES" : "🇬🇧 EN"}
+            </Button>
+          }
+        >
+          <Menu.Item
+            onPress={() => {
+              i18n.changeLanguage("es");
+              setMenuVisible(false);
+            }}
+            title="🇪🇸 Español"
+          />
+          <Menu.Item
+            onPress={() => {
+              i18n.changeLanguage("en");
+              setMenuVisible(false);
+            }}
+            title="🇬🇧 English"
+          />
+        </Menu>
+      </View>
       <View style={styles.container}>
         <Text variant="headlineLarge" style={styles.mainTitle}>
           {t("login.title")}🧳
@@ -249,7 +303,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     padding: 30,
-    backgroundColor: "rgba(255, 255, 255, 0.85)", // Cristal translúcido
+    backgroundColor: "rgba(255, 255, 255, 0.85)",
   },
   mainTitle: {
     textAlign: "center",
@@ -283,5 +337,13 @@ const styles = StyleSheet.create({
   dividerText: {
     marginHorizontal: 10,
     color: "#888",
+  },
+  langContainer: {
+    position: "absolute",
+    top: 50,
+    right: 20,
+    zIndex: 10,
+    backgroundColor: "rgba(255,255,255,0.7)",
+    borderRadius: 20,
   },
 });
