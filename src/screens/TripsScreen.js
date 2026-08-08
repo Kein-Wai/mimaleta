@@ -143,31 +143,46 @@ export default function TripsScreen({ route, navigation }) {
     const {
       data: { user },
     } = await supabase.auth.getUser();
-
     if (user) setCurrentUserId(user.id);
+
     // 1. Mis viajes creados
     const { data: myTrips } = await supabase
       .from("trips")
       .select("*")
       .eq("user_id", user.id);
 
-    // 2. Viajes donde soy miembro (compartidos)
-    const { data: sharedData } = await supabase
+    // 2. Buscar en qué viajes soy invitado (A PRUEBA DE BALAS)
+    const { data: memberData } = await supabase
       .from("trip_members")
-      .select("trips (*)")
+      .select("trip_id")
       .eq("user_id", user.id);
 
-    const sharedTrips = sharedData
-      ? sharedData.map((d) => d.trips).filter(Boolean)
-      : [];
+    let sharedTrips = [];
+    if (memberData && memberData.length > 0) {
+      // Extraemos solo los números/IDs de los viajes
+      const tripIds = memberData.map((m) => m.trip_id);
 
-    // 3. Juntar todos y ordenar por fecha
+      // Buscamos los viajes que coincidan con esos IDs
+      const { data: sharedData } = await supabase
+        .from("trips")
+        .select("*")
+        .in("id", tripIds);
+
+      if (sharedData) sharedTrips = sharedData;
+    }
+
+    // 3. Juntar todos los viajes
     const allTrips = [...(myTrips || []), ...sharedTrips];
-    allTrips.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-    setTrips(allTrips);
+    // 4. Limpiar duplicados (por si acaso hubiera algún cruce raro en BD)
+    const uniqueTrips = Array.from(
+      new Map(allTrips.map((item) => [item.id, item])).values(),
+    );
 
-    // Aprovechamos para buscar si hay invitaciones nuevas
+    // 5. Ordenar por fecha de creación (los más nuevos primero)
+    uniqueTrips.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    setTrips(uniqueTrips);
     fetchInvitations();
   }
 
@@ -201,6 +216,28 @@ export default function TripsScreen({ route, navigation }) {
 
   useEffect(() => {
     fetchTrips();
+
+    // 👇 LA ANTENA DE INVITACIONES 👇
+    const inviteSubscription = supabase
+      .channel("invitations_channel")
+      .on(
+        "postgres_changes",
+        {
+          event: "*", // Escuchamos todo (nuevas invitaciones o cambios de estado)
+          schema: "public",
+          table: "trip_invitations",
+        },
+        (payload) => {
+          console.log("¡Cambio en invitaciones!", payload);
+          // Recargamos la pantalla silenciosamente
+          fetchTrips();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(inviteSubscription);
+    };
   }, []);
 
   function handleSearchChange(text) {
