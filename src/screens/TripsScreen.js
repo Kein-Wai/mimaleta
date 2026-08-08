@@ -8,6 +8,7 @@ import {
   Platform,
   FlatList,
   ScrollView,
+  RefreshControl,
 } from "react-native";
 import {
   FAB,
@@ -64,7 +65,14 @@ export default function TripsScreen({ route, navigation }) {
 
   const [invitations, setInvitations] = useState([]);
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const searchTimeout = useRef(null);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchTrips();
+    setRefreshing(false);
+  };
 
   useEffect(() => {
     if (purpose === "business") {
@@ -187,23 +195,33 @@ export default function TripsScreen({ route, navigation }) {
   }
 
   async function acceptInvitation(invitation) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-    // 1. Cambiar estado a aceptado
-    await supabase
-      .from("trip_invitations")
-      .update({ status: "accepted" })
-      .eq("id", invitation.id);
+      // 1. Cambiar estado a aceptado
+      const { error: invErr } = await supabase
+        .from("trip_invitations")
+        .update({ status: "accepted" })
+        .eq("id", invitation.id);
 
-    // 2. Unirse a la tabla de miembros
-    await supabase
-      .from("trip_members")
-      .insert([{ trip_id: invitation.trip_id, user_id: user.id }]);
+      if (invErr)
+        throw new Error("Fallo al actualizar invitación: " + invErr.message);
 
-    // 3. Refrescar la pantalla
-    fetchTrips();
+      // 2. Unirse a la tabla de miembros
+      const { error: memErr } = await supabase
+        .from("trip_members")
+        .insert([{ trip_id: invitation.trip_id, user_id: user.id }]);
+
+      if (memErr)
+        throw new Error("Fallo al unirse al viaje: " + memErr.message);
+
+      // 3. Refrescar la pantalla
+      fetchTrips();
+    } catch (error) {
+      Alert.alert("Error técnico", error.message);
+    }
   }
 
   async function rejectInvitation(invitationId) {
@@ -422,6 +440,14 @@ export default function TripsScreen({ route, navigation }) {
           data={trips}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={["#4A148C"]}
+              tintColor="#4A148C"
+            />
+          }
           renderItem={({ item }) => (
             <Card
               style={styles.card}
